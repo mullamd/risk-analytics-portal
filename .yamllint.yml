@@ -1,0 +1,15 @@
+extends: default
+
+ignore: |
+  .venv/
+  .cache/
+  helm/**/templates/
+
+rules:
+  line-length: disable
+  document-start: disable
+  truthy:
+    allowed-values: ["true", "false", "on", "off", "yes", "no"]
+    check-keys: false
+  comments:
+    min-spaces-from-content: 1

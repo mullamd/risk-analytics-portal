@@ -8,6 +8,12 @@ A Streamlit portal for bank risk analytics, deployed to Amazon EKS with Helm.
 | AML monitoring | Planned | |
 | Credit risk | Planned | |
 
-Infrastructure (EKS, ECR, IAM) is provided by [`cloudformation-infra`](https://gitlab.com/cloud-engineering-lab1/cloudformation-infra).
+## Ownership
+
+The portal team **owns its infrastructure** in this repository's `infra/` folder: its KMS key, the **EKS cluster and node group** (created on demand to save cost), its ECR repository, and the portal pod role, which can only **read** fraud data (granted by the fraud team). The pipeline deploys those stacks, builds the image and runs `helm upgrade`.
+
+From [`cloudformation-infra`](https://gitlab.com/cloud-engineering-lab1/cloudformation-infra), the platform repository, it uses the shared network, its own pipeline roles, the permissions boundary and the shared CI templates. EKS lives here because the portal is the only workload on Kubernetes; it would move to the platform repository if another team needed it.
+
+**[Project overview (diagrams)](https://gitlab.com/cloud-engineering-lab1/payment-fraud-platform/-/blob/main/docs/OVERVIEW.md)** · [Infrastructure overview](https://gitlab.com/cloud-engineering-lab1/cloudformation-infra/-/blob/main/docs/OVERVIEW.md)
 
 All data is synthetic. No real customer or card data is used.

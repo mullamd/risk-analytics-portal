@@ -1,0 +1,40 @@
+name: portal-base
+version: 1.0.0
+description: >-
+  The portal team's foundation: ECR repository for the portal image and the portal
+  pod's IAM role (EKS Pod Identity), which may only read the fraud team's decisions
+  and profiles. No KMS key: the portal stores no data of its own.
+owner: portal-team
+template: template.yaml
+
+depends_on:
+  - pfp-bootstrap-portal and pfp-bootstrap-portal-eks (pipeline roles, permissions boundary)
+  - fraud-base and fraud-data of the same environment (payment-fraud-platform), read through SSM
+
+used_by: [portal-cluster (EKS, Step 18d), the Helm release (Step 18e)]
+
+parameters:
+  ProjectName: Project prefix (default pfp)
+  Environment: dev | preprod | prod
+  AppName: portal (fixed; the pipeline roles only allow portal names)
+  Owner: Owner tag value
+  Namespace: portal (fixed; the only Kubernetes namespace the pipeline may use)
+  ServiceAccount: Kubernetes service account of the portal pod (default portal-reader)
+  PermissionsBoundaryArn: SSM path of the boundary (default /pfp/shared/bootstrap/permissions-boundary-arn)
+  DecisionsTable: SSM path, for example /pfp/dev/fraud-data/dynamodb/decisions-table
+  ProfilesTable: SSM path, for example /pfp/dev/fraud-data/dynamodb/profiles-table
+  FraudKeyArn: SSM path, for example /pfp/dev/fraud-base/kms/key-arn
+
+ssm_parameters:
+  - /<ProjectName>/<Environment>/portal-base/ecr/portal-app
+  - /<ProjectName>/<Environment>/portal-base/iam/reader-role-arn
+  - /<ProjectName>/<Environment>/portal-base/k8s/service-account
+
+cost:
+  everything: "about $0 per month (ECR images about $0.10 per GB-month, IAM role, SSM parameters)"
+
+stack_name: <ProjectName>-<Environment>-portal-base
+
+environments:
+  supported: [dev, preprod, prod]
+  parameter_file: infra/environments/<Environment>/portal-base.json

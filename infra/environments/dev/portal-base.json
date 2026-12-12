@@ -1,0 +1,7 @@
+[
+  {"ParameterKey": "Environment", "ParameterValue": "dev"},
+  {"ParameterKey": "Owner", "ParameterValue": "md-mulla"},
+  {"ParameterKey": "DecisionsTable", "ParameterValue": "/pfp/dev/fraud-data/dynamodb/decisions-table"},
+  {"ParameterKey": "ProfilesTable", "ParameterValue": "/pfp/dev/fraud-data/dynamodb/profiles-table"},
+  {"ParameterKey": "FraudKeyArn", "ParameterValue": "/pfp/dev/fraud-base/kms/key-arn"}
+]

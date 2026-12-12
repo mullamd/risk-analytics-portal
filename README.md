@@ -21,3 +21,21 @@ From [`cloudformation-infra`](https://gitlab.com/cloud-engineering-lab1/cloudfor
 **[Project overview (diagrams)](https://gitlab.com/cloud-engineering-lab1/payment-fraud-platform/-/blob/main/docs/OVERVIEW.md)** · [Infrastructure overview](https://gitlab.com/cloud-engineering-lab1/cloudformation-infra/-/blob/main/docs/OVERVIEW.md)
 
 All data is synthetic. No real customer or card data is used.
+
+## Run the portal on your laptop
+
+Reads the real dev fraud tables with your own AWS profile (read only). Use the project's virtual environment:
+
+```powershell
+python -m venv .venv; .venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:DECISIONS_TABLE="pfp-dev-fraud-decisions"; $env:PROFILES_TABLE="pfp-dev-fraud-profiles"; $env:AWS_REGION="us-east-1"
+.venv\Scripts\python.exe -m streamlit run app/streamlit_app.py --server.address localhost
+```
+
+Then open http://localhost:8501 (`--server.address localhost`: only this computer can open it, not the rest of your network). Stop it with Ctrl+C. Tests: `.venv\Scripts\python.exe -m pytest`.
+
+| Code | What |
+|---|---|
+| `app/portal/store.py` | Reads DynamoDB: all decisions (paged scan, capped), one card's history (`card-decided` index), one card's profile |
+| `app/portal/summary.py` | Pure pandas: totals, rule counts, payments by decision (riskiest first), decisions per 10 seconds |
+| `app/streamlit_app.py` | The page (data cached 60 seconds) |

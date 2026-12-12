@@ -1,13 +1,11 @@
-# Python dependencies for the risk analytics portal.
+# Python dependencies for the risk analytics portal (development and CI).
 # Install: python -m pip install -r requirements.txt
 
-# --- Runtime
-streamlit>=1.38,<2      # web UI framework
-pandas>=2.2,<3          # tables and data preparation
-plotly>=5.24,<7         # interactive charts
-boto3>=1.35,<2          # AWS SDK (DynamoDB, Athena, Bedrock)
+# --- Runtime (the same list the image installs)
+-r app/requirements.txt
 
 # --- Development and CI tools
 pytest>=8,<9            # unit tests
+moto[dynamodb]>=5,<6    # fake DynamoDB for the store tests
 ruff>=0.6,<1            # linter and formatter
 yamllint>=1.35,<2       # YAML lint (same check as the pipeline)

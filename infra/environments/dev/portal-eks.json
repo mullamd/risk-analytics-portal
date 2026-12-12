@@ -1,0 +1,7 @@
+[
+  {"ParameterKey": "Environment", "ParameterValue": "dev"},
+  {"ParameterKey": "Owner", "ParameterValue": "md-mulla"},
+  {"ParameterKey": "PrivateSubnetIds", "ParameterValue": "/pfp/dev/network/private-subnet-ids"},
+  {"ParameterKey": "EndpointSecurityGroupId", "ParameterValue": "/pfp/dev/network/endpoint-security-group-id"},
+  {"ParameterKey": "ReaderRoleArn", "ParameterValue": "/pfp/dev/portal-base/iam/reader-role-arn"}
+]

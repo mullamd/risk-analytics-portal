@@ -15,6 +15,7 @@ The portal team **owns its infrastructure** in this repository's `infra/` folder
 | Stack | What | Cost |
 |---|---|---|
 | `pfp-<env>-portal-base` | ECR repository `pfp-<env>-portal-app`, read-only pod role `pfp-<env>-portal-reader-role` | About $0, always on |
+| `pfp-dev-portal-eks` | EKS cluster: one private worker node, add-ons, access to the `portal` namespace only | About $0.28 per hour **while on** (includes the network's interface endpoints); $0 when destroyed |
 
 From [`cloudformation-infra`](https://gitlab.com/cloud-engineering-lab1/cloudformation-infra), the platform repository, it uses the shared network, its own pipeline roles, the permissions boundary and the shared CI templates. EKS lives here because the portal is the only workload on Kubernetes; it would move to the platform repository if another team needed it.
 
@@ -54,3 +55,14 @@ Both run only when `app/` or `.dockerignore` changes. Build it yourself (Docker 
 ```powershell
 docker build -f app/Dockerfile -t portal .
 ```
+
+## Turn the EKS cluster on and off
+
+The cluster exists only during a demo.
+
+| | Steps |
+|---|---|
+| **On** | 1. In `cloudformation-infra`, set `EnableInterfaceEndpoints` to `"true"` in `environments/dev/network.json` and merge. 2. Here, run the manual job `deploy:portal-eks:dev` (15 to 20 minutes). |
+| **Off** | 1. Run the manual job `destroy:portal-eks:dev`. 2. In `cloudformation-infra`, set the value back to `"false"` and merge, then run a new pipeline on `main` with `ALLOW_DESTRUCTIVE_CHANGES` = `true`. |
+
+Destroy the cluster **before** turning the endpoints off: the node needs them. Kubernetes access is limited to the `portal` namespace, for this pipeline and one person; nobody is cluster admin.

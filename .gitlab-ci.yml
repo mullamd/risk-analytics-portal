@@ -9,7 +9,7 @@
 #           ci-v2). Signs in with this repository's own OIDC role; can only change
 #           pfp-<env>-portal-* stacks. dev automatic; preprod and prod need approval.
 # destroy:  manual; dev and prod need CONFIRM_DESTROY=<stack name>.
-# Later steps add: the EKS cluster on demand (18d), helm upgrade (18e).
+# A later step adds helm upgrade (18e).
 #
 # Required CI/CD variables (protected): AWS_ROLE_ARN, CFN_EXECUTION_ROLE_ARN,
 # AWS_DEFAULT_REGION, from the pfp-bootstrap-portal stack.
@@ -240,3 +240,20 @@ deploy:portal-base:prod: {extends: .deploy-prod, variables: {PRODUCT: portal-bas
 destroy:portal-base:dev: {extends: .destroy-dev, variables: {PRODUCT: portal-base}}
 destroy:portal-base:preprod: {extends: .destroy-preprod, variables: {PRODUCT: portal-base}}
 destroy:portal-base:prod: {extends: .destroy-prod, variables: {PRODUCT: portal-base}}
+
+# portal-eks: the EKS cluster that runs the portal. ON DEMAND, about $0.28 per hour:
+# - dev deploy is manual (merging costs nothing; click it to start a demo);
+#   allow_failure keeps the pipeline green while it waits
+# - dev destroy is one click (no confirmation): the cluster holds no data
+# - first turn ON the network's interface endpoints (cloudformation-infra,
+#   environments/dev/network.json); without them the deploy stops at once
+# Takes about 15 to 20 minutes. dev only.
+deploy:portal-eks:dev:
+  extends: .deploy-dev
+  variables: {PRODUCT: portal-eks}
+  needs: ["deploy:portal-base:dev"]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+destroy:portal-eks:dev: {extends: .destroy-dev, variables: {PRODUCT: portal-eks, REQUIRE_CONFIRMATION: "false"}}

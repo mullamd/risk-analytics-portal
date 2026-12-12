@@ -1,0 +1,309 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  portal-eks: the EKS cluster that runs the portal. ON DEMAND, about $0.28 per hour
+  with the network's interface endpoints: deploy it for a demo, destroy it after.
+  One private worker node, EKS add-ons, the link between the portal pod and its
+  read-only role, and Kubernetes access limited to the portal namespace. Holds no
+  data. The portal itself is installed into it by Helm (Step 18e).
+
+Metadata:
+  cfn-lint:
+    config:
+      ignore_checks:
+        # cfn-lint reads the SSM paths in the parameter files as the values themselves
+        - E2900
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: {default: "Naming"}
+        Parameters: [ProjectName, Environment, AppName, Owner]
+      - Label: {default: "Cluster"}
+        Parameters: [KubernetesVersion, NodeInstanceType, NodeCount]
+      - Label: {default: "Kubernetes (where the portal runs)"}
+        Parameters: [Namespace, ServiceAccount]
+      - Label: {default: "From other stacks (SSM)"}
+        Parameters:
+          - PrivateSubnetIds
+          - EndpointSecurityGroupId
+          - ReaderRoleArn
+          - ClusterRoleArn
+          - NodeRoleArn
+          - DeployRoleArn
+          - ViewerArn
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: pfp
+    AllowedPattern: "^[a-z][a-z0-9-]{1,20}$"
+    Description: Project prefix for names and SSM paths.
+  Environment:
+    Type: String
+    AllowedValues: [dev, preprod, prod]
+    Description: Deployment environment.
+  AppName:
+    Type: String
+    Default: portal
+    AllowedValues: [portal]
+    Description: Application name; the pipeline roles only allow pfp-<env>-portal-* names.
+  Owner:
+    Type: String
+    Description: Owner tag value.
+  KubernetesVersion:
+    Type: String
+    Default: "1.37"
+    AllowedPattern: "^1\\.[0-9]{2}$"
+    Description: Kubernetes version (standard support until November 2027 for 1.37).
+  NodeInstanceType:
+    Type: String
+    Default: t3.medium
+    AllowedValues: [t3.medium, t3.large]
+    Description: Worker node size. t3.medium (2 vCPU, 4 GB, up to 17 pods) is enough for one portal.
+  NodeCount:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 2
+    Description: Number of worker nodes. 1 for a demo; 2 survives the loss of one node.
+  Namespace:
+    Type: String
+    Default: portal
+    AllowedValues: [portal]
+    Description: Kubernetes namespace of the portal (the only namespace the pipeline may use).
+  ServiceAccount:
+    Type: String
+    Default: portal-reader
+    AllowedPattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+    Description: Kubernetes service account of the portal pod; must match portal-base.
+  PrivateSubnetIds:
+    Type: AWS::SSM::Parameter::Value<List<String>>
+    Description: SSM path of the private subnet IDs (network stack).
+  EndpointSecurityGroupId:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: >-
+      SSM path that exists only while the network's interface endpoints are ON. Without
+      them a private node cannot join the cluster, so this makes the deploy stop at once
+      instead of failing after 25 minutes.
+  ReaderRoleArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: SSM path of the portal pod's read-only role (portal-base stack).
+  ClusterRoleArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Default: /pfp/shared/bootstrap/portal/eks-cluster-role-arn
+    Description: SSM path of the platform-owned EKS cluster role.
+  NodeRoleArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Default: /pfp/shared/bootstrap/portal/eks-node-role-arn
+    Description: SSM path of the platform-owned worker node role.
+  DeployRoleArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Default: /pfp/shared/bootstrap/portal/deploy-role-arn
+    Description: SSM path of the portal pipeline's role (runs helm in the portal namespace).
+  ViewerArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Default: /pfp/shared/bootstrap/portal/cluster-viewer-arn
+    Description: SSM path of the one person allowed into the portal namespace (kubectl port-forward).
+
+Resources:
+  # -------------------------------------------------------------- cluster
+  Cluster:
+    Type: AWS::EKS::Cluster
+    Properties:
+      Name: !Sub "${ProjectName}-${Environment}-${AppName}-eks"
+      Version: !Ref KubernetesVersion
+      RoleArn: !Ref ClusterRoleArn
+      # Standard support only. The default (EXTENDED) keeps an old version running at
+      # six times the price; this way AWS upgrades the cluster instead.
+      UpgradePolicy:
+        SupportType: STANDARD
+      AccessConfig:
+        AuthenticationMode: API         # who may enter is decided by the access entries below
+        BootstrapClusterCreatorAdminPermissions: false   # required by the pipeline role's policy
+      # The networking add-ons are created below instead, so the template owns them.
+      BootstrapSelfManagedAddons: false
+      ResourcesVpcConfig:
+        SubnetIds: !Ref PrivateSubnetIds
+        EndpointPrivateAccess: true     # nodes reach the API inside the VPC
+        # GitLab.com runners and kubectl reach the API over the internet. Every request
+        # still needs an AWS sign-in and an access entry. With runners inside the VPC
+        # this would be false.
+        EndpointPublicAccess: true
+      # Control plane logs are off: they cost extra and this cluster lives for a few
+      # hours. A permanent cluster should turn on at least audit and authenticator.
+      Tags:
+        - {Key: App, Value: !Ref AppName}   # required by the pipeline role's policy
+        - {Key: Project, Value: !Ref ProjectName}
+        - {Key: Environment, Value: !Ref Environment}
+        - {Key: Owner, Value: !Ref Owner}
+        - {Key: ManagedBy, Value: CloudFormation}
+
+  # ------------------------------------------- add-ons needed BEFORE the node
+  # No AddonVersion: EKS picks the default version for this Kubernetes version.
+  VpcCniAddon:                          # gives pods their IP addresses
+    Type: AWS::EKS::Addon
+    Properties:
+      ClusterName: !Ref Cluster
+      AddonName: vpc-cni
+      Tags:
+        - {Key: App, Value: !Ref AppName}
+        - {Key: Project, Value: !Ref ProjectName}
+        - {Key: Environment, Value: !Ref Environment}
+        - {Key: ManagedBy, Value: CloudFormation}
+
+  KubeProxyAddon:                       # routes traffic to Kubernetes services
+    Type: AWS::EKS::Addon
+    Properties:
+      ClusterName: !Ref Cluster
+      AddonName: kube-proxy
+      Tags:
+        - {Key: App, Value: !Ref AppName}
+        - {Key: Project, Value: !Ref ProjectName}
+        - {Key: Environment, Value: !Ref Environment}
+        - {Key: ManagedBy, Value: CloudFormation}
+
+  PodIdentityAgentAddon:                # hands pods their AWS role credentials
+    Type: AWS::EKS::Addon
+    Properties:
+      ClusterName: !Ref Cluster
+      AddonName: eks-pod-identity-agent
+      Tags:
+        - {Key: App, Value: !Ref AppName}
+        - {Key: Project, Value: !Ref ProjectName}
+        - {Key: Environment, Value: !Ref Environment}
+        - {Key: ManagedBy, Value: CloudFormation}
+
+  # --------------------------------------------------------- worker node(s)
+  # A managed node group: AWS builds, joins and replaces the EC2 instances.
+  NodeGroup:
+    Type: AWS::EKS::Nodegroup
+    DependsOn: [VpcCniAddon, KubeProxyAddon, PodIdentityAgentAddon]
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks: [W1030]        # SSM path, resolved at deploy time
+    Properties:
+      ClusterName: !Ref Cluster
+      NodegroupName: !Sub "${ProjectName}-${Environment}-${AppName}-nodes"
+      NodeRole: !Ref NodeRoleArn
+      Subnets: !Ref PrivateSubnetIds    # no public IP, no route to the internet
+      AmiType: AL2023_x86_64_STANDARD
+      CapacityType: ON_DEMAND
+      InstanceTypes: [!Ref NodeInstanceType]
+      DiskSize: 20
+      ScalingConfig:
+        MinSize: !Ref NodeCount
+        DesiredSize: !Ref NodeCount
+        MaxSize: !Ref NodeCount
+      Tags:
+        App: !Ref AppName
+        Project: !Ref ProjectName
+        Environment: !Ref Environment
+        Owner: !Ref Owner
+        ManagedBy: CloudFormation
+
+  # ------------------------------------------ add-ons that run ON the node
+  CoreDnsAddon:                         # names inside the cluster, and AWS names for pods
+    Type: AWS::EKS::Addon
+    DependsOn: NodeGroup
+    Properties:
+      ClusterName: !Ref Cluster
+      AddonName: coredns
+      ConfigurationValues: '{"replicaCount": 1}'   # one node, so a second copy adds nothing
+      Tags:
+        - {Key: App, Value: !Ref AppName}
+        - {Key: Project, Value: !Ref ProjectName}
+        - {Key: Environment, Value: !Ref Environment}
+        - {Key: ManagedBy, Value: CloudFormation}
+
+  # metrics-server (CPU and memory numbers for kubectl top) has a second job here: it
+  # is installed INTO the portal namespace, which makes EKS create that namespace.
+  # Nobody has a role that can: the pipeline and the viewer may only work inside it.
+  MetricsServerAddon:
+    Type: AWS::EKS::Addon
+    DependsOn: NodeGroup
+    Properties:
+      ClusterName: !Ref Cluster
+      AddonName: metrics-server
+      NamespaceConfig:
+        Namespace: !Ref Namespace
+      ConfigurationValues: '{"replicas": 1}'
+      Tags:
+        - {Key: App, Value: !Ref AppName}
+        - {Key: Project, Value: !Ref ProjectName}
+        - {Key: Environment, Value: !Ref Environment}
+        - {Key: ManagedBy, Value: CloudFormation}
+
+  # ---------------------------------------------------- portal pod -> AWS role
+  # Pods that run as <Namespace>/<ServiceAccount> get the read-only fraud data role.
+  PortalPodRole:
+    Type: AWS::EKS::PodIdentityAssociation
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks: [W1030]        # SSM path, resolved at deploy time
+    Properties:
+      ClusterName: !Ref Cluster
+      Namespace: !Ref Namespace
+      ServiceAccount: !Ref ServiceAccount
+      RoleArn: !Ref ReaderRoleArn
+      Tags:
+        - {Key: App, Value: !Ref AppName}
+        - {Key: Project, Value: !Ref ProjectName}
+        - {Key: Environment, Value: !Ref Environment}
+        - {Key: ManagedBy, Value: CloudFormation}
+
+  # ------------------------------------------------------- who may enter
+  # Two identities, both limited to the portal namespace. Nobody is cluster admin.
+  PipelineAccess:                       # helm upgrade from GitLab
+    Type: AWS::EKS::AccessEntry
+    Properties:
+      ClusterName: !Ref Cluster
+      PrincipalArn: !Ref DeployRoleArn
+      Type: STANDARD
+      AccessPolicies:
+        - PolicyArn: !Sub "arn:${AWS::Partition}:eks::aws:cluster-access-policy/AmazonEKSEditPolicy"
+          AccessScope:
+            Type: namespace
+            Namespaces: [!Ref Namespace]
+      Tags:
+        - {Key: App, Value: !Ref AppName}
+        - {Key: Project, Value: !Ref ProjectName}
+        - {Key: Environment, Value: !Ref Environment}
+        - {Key: ManagedBy, Value: CloudFormation}
+
+  ViewerAccess:                         # Edit, because View does not allow port-forward
+    Type: AWS::EKS::AccessEntry
+    Properties:
+      ClusterName: !Ref Cluster
+      PrincipalArn: !Ref ViewerArn
+      Type: STANDARD
+      AccessPolicies:
+        - PolicyArn: !Sub "arn:${AWS::Partition}:eks::aws:cluster-access-policy/AmazonEKSEditPolicy"
+          AccessScope:
+            Type: namespace
+            Namespaces: [!Ref Namespace]
+      Tags:
+        - {Key: App, Value: !Ref AppName}
+        - {Key: Project, Value: !Ref ProjectName}
+        - {Key: Environment, Value: !Ref Environment}
+        - {Key: ManagedBy, Value: CloudFormation}
+
+  # ------------------------------------------------------------------ SSM
+  ClusterNameParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/${ProjectName}/${Environment}/${AppName}-eks/cluster-name"
+      Type: String
+      Value: !Ref Cluster
+      Description: EKS cluster that runs the portal (exists only while it is on)
+      Tags: {Project: !Ref ProjectName, Environment: !Ref Environment, App: !Ref AppName, ManagedBy: CloudFormation}
+
+Outputs:
+  ClusterName:
+    Description: EKS cluster name (also in SSM)
+    Value: !Ref Cluster
+  KubernetesVersion:
+    Description: Kubernetes version of the cluster
+    Value: !Ref KubernetesVersion
+  EndpointSecurityGroup:
+    Description: Security group of the interface endpoints the node uses (proves they are on)
+    Value: !Ref EndpointSecurityGroupId

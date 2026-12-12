@@ -1,0 +1,45 @@
+name: portal-eks
+version: 1.0.0
+description: >-
+  The EKS cluster that runs the portal: control plane, one private worker node,
+  add-ons, the portal pod's link to its read-only role, and Kubernetes access
+  limited to the portal namespace. On demand: destroy it after each demo.
+owner: portal-team
+template: template.yaml
+
+depends_on:
+  - network of the same environment with EnableInterfaceEndpoints "true" (cloudformation-infra)
+  - portal-base of the same environment (the portal pod's role)
+  - pfp-bootstrap-portal and pfp-bootstrap-portal-eks (pipeline, cluster and node roles)
+
+used_by: [the Helm release (Step 18e)]
+
+parameters:
+  ProjectName: Project prefix (default pfp)
+  Environment: dev | preprod | prod
+  AppName: portal (fixed; the pipeline roles only allow portal names)
+  Owner: Owner tag value
+  KubernetesVersion: default 1.37
+  NodeInstanceType: t3.medium (default) | t3.large
+  NodeCount: 1 (default) or 2
+  Namespace: portal (fixed; the only Kubernetes namespace the pipeline may use)
+  ServiceAccount: default portal-reader; must match portal-base
+  PrivateSubnetIds: SSM path, for example /pfp/dev/network/private-subnet-ids
+  EndpointSecurityGroupId: SSM path, for example /pfp/dev/network/endpoint-security-group-id (exists only while the endpoints are on)
+  ReaderRoleArn: SSM path, for example /pfp/dev/portal-base/iam/reader-role-arn
+  ClusterRoleArn, NodeRoleArn, DeployRoleArn, ViewerArn: SSM paths under /pfp/shared/bootstrap/portal/ (defaults)
+
+ssm_parameters:
+  - /<ProjectName>/<Environment>/portal-eks/cluster-name
+
+cost:
+  control_plane: "$0.10 per hour"
+  node: "about $0.04 per hour (t3.medium) plus a 20 GB disk"
+  interface_endpoints: "about $0.13 per hour (network stack, 13 endpoints in one zone)"
+  total: "about $0.28 per hour while on, $0 when destroyed"
+
+stack_name: <ProjectName>-<Environment>-portal-eks
+
+environments:
+  supported: [dev]
+  parameter_file: infra/environments/<Environment>/portal-eks.json

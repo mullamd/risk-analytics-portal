@@ -1,8 +1,17 @@
 # GitLab CI/CD pipeline for the risk analytics portal (Streamlit on Amazon EKS).
 #
-# Phase 1 (now): validation and security scanning on every merge request and on main.
-# Later phases add: Docker build + ECR push, helm upgrade to EKS,
-# post-deployment verification and environment promotion.
+# validate: YAML, Python, Helm, CloudFormation templates and security scans on every
+#           merge request and on main.
+# deploy:   this repository's own infrastructure (infra/), using the platform team's
+#           shared templates (cloudformation-infra ci/cloudformation.yml, pinned to
+#           ci-v2). Signs in with this repository's own OIDC role; can only change
+#           pfp-<env>-portal-* stacks. dev automatic; preprod and prod need approval.
+# destroy:  manual; dev and prod need CONFIRM_DESTROY=<stack name>.
+# Later steps add: image build + ECR push (18c), the EKS cluster on demand (18d),
+# helm upgrade (18e).
+#
+# Required CI/CD variables (protected): AWS_ROLE_ARN, CFN_EXECUTION_ROLE_ARN,
+# AWS_DEFAULT_REGION, from the pfp-bootstrap-portal stack.
 
 # One pipeline per change: merge request pipelines for open MRs,
 # branch pipelines for main, tags and feature/hotfix branches without an MR.
@@ -21,8 +30,10 @@ stages:
   - build
   - deploy
   - verify
+  - destroy
 
 variables:
+  INFRA_ROOT: infra               # infra/products/<product>/, infra/environments/<env>/
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
   AST_ENABLE_MR_PIPELINES: "true"
@@ -38,6 +49,10 @@ default:
 include:
   - template: Jobs/Secret-Detection.gitlab-ci.yml
   - template: Jobs/SAST.gitlab-ci.yml
+  # Shared CloudFormation deploy/destroy templates from the platform team
+  - project: cloud-engineering-lab1/cloudformation-infra
+    ref: ci-v2                    # CAPABILITIES support (portal-base creates a named IAM role)
+    file: ci/cloudformation.yml
 
 # ---------------------------------------------------------------- validate
 
@@ -68,6 +83,35 @@ lint:helm:
   script:
     - for chart in helm/*/; do helm lint "$chart"; done
 
+validate:cloudformation:
+  stage: validate
+  rules:
+    - exists:
+        - "infra/products/*/template.yaml"
+  script:
+    - pip install --quiet cfn-lint
+    # Templates only (metadata.yaml is a catalog file, not CloudFormation),
+    # checked with each environment's parameter file
+    - |
+      for t in infra/products/*/template.yaml; do
+        p=$(basename "$(dirname "$t")")
+        cfn-lint "$t"
+        for f in infra/environments/*/"$p".json; do
+          if [ -f "$f" ]; then
+            cfn-lint "$t" --parameter-files "$f"
+            echo "OK $t + $f"
+          fi
+        done
+      done
+
+validate:parameters:
+  stage: validate
+  rules:
+    - exists:
+        - "infra/environments/*/*.json"
+  script:
+    - for f in infra/environments/*/*.json; do python -m json.tool "$f" > /dev/null && echo "OK  $f"; done
+
 # -------------------------------------------------------------------- test
 
 test:unit:
@@ -82,3 +126,17 @@ test:unit:
     when: always
     reports:
       junit: report.xml
+
+# ------------------------------------------------- infrastructure (infra/)
+
+# portal-base: ECR repository for the portal image and the portal pod's read-only
+# role. ALWAYS ON, about $0 when idle, so dev deploys automatically on main.
+# CAPABILITY_NAMED_IAM: the template creates a role with a fixed name
+# (pfp-<env>-portal-reader-role). Needs fraud-base and fraud-data of the same
+# environment (it reads their table names and key ARN from SSM).
+deploy:portal-base:dev: {extends: .deploy-dev, variables: {PRODUCT: portal-base, CAPABILITIES: CAPABILITY_NAMED_IAM}}
+deploy:portal-base:preprod: {extends: .deploy-preprod, variables: {PRODUCT: portal-base, CAPABILITIES: CAPABILITY_NAMED_IAM}, needs: ["deploy:portal-base:dev"]}
+deploy:portal-base:prod: {extends: .deploy-prod, variables: {PRODUCT: portal-base, CAPABILITIES: CAPABILITY_NAMED_IAM}, needs: ["deploy:portal-base:preprod"]}
+destroy:portal-base:dev: {extends: .destroy-dev, variables: {PRODUCT: portal-base}}
+destroy:portal-base:preprod: {extends: .destroy-preprod, variables: {PRODUCT: portal-base}}
+destroy:portal-base:prod: {extends: .destroy-prod, variables: {PRODUCT: portal-base}}

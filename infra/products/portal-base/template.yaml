@@ -1,0 +1,186 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  portal-base: the portal team's foundation. ECR repository for the portal image
+  and the portal pod's IAM role (EKS Pod Identity), which may only READ the fraud
+  team's decisions and profiles. Publishes values to SSM under
+  /<ProjectName>/<Environment>/portal-base/ for the EKS and Helm steps. Always on,
+  about $0 when idle. Deployed by the risk-analytics-portal pipeline with its own
+  execution role.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: {default: "Naming"}
+        Parameters: [ProjectName, Environment, AppName, Owner]
+      - Label: {default: "Kubernetes (where the portal runs)"}
+        Parameters: [Namespace, ServiceAccount]
+      - Label: {default: "From other repositories (SSM)"}
+        Parameters: [PermissionsBoundaryArn, DecisionsTable, ProfilesTable, FraudKeyArn]
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: pfp
+    AllowedPattern: "^[a-z][a-z0-9-]{1,20}$"
+    Description: Project prefix for names and SSM paths.
+  Environment:
+    Type: String
+    AllowedValues: [dev, preprod, prod]
+    Description: Deployment environment.
+  AppName:
+    Type: String
+    Default: portal
+    AllowedValues: [portal]
+    Description: Application name; the pipeline roles only allow pfp-<env>-portal-* names.
+  Owner:
+    Type: String
+    Description: Owner tag value.
+  Namespace:
+    Type: String
+    Default: portal
+    AllowedValues: [portal]
+    Description: Kubernetes namespace of the portal (the only namespace the pipeline may use).
+  ServiceAccount:
+    Type: String
+    Default: portal-reader
+    AllowedPattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+    Description: Kubernetes service account the portal pod runs as.
+  PermissionsBoundaryArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Default: /pfp/shared/bootstrap/permissions-boundary-arn
+    Description: SSM path of the permissions boundary every application role must carry.
+  DecisionsTable:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: SSM path of the fraud decisions table name (fraud-data stack).
+  ProfilesTable:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: SSM path of the fraud card profiles table name (fraud-data stack).
+  FraudKeyArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: SSM path of the fraud KMS key ARN that encrypts the fraud tables (fraud-base stack).
+
+Resources:
+  # ------------------------------------------------------------------ ECR
+  # The portal image. EKS worker nodes pull it with the platform-owned node role
+  # (same account), so no repository policy is needed. Default encryption (AES-256):
+  # the portal stores no data of its own, so it has no KMS key ($1 per month saved).
+  AppRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "${ProjectName}-${Environment}-${AppName}-app"
+      ImageTagMutability: IMMUTABLE     # a tag (commit SHA) always means the same image
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EmptyOnDelete: true               # lets the destroy job remove the repository
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules": [{"rulePriority": 1, "description": "Keep the 20 newest images",
+            "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 20},
+            "action": {"type": "expire"}}]}
+      Tags:
+        - {Key: App, Value: !Ref AppName}
+        - {Key: Project, Value: !Ref ProjectName}
+        - {Key: Environment, Value: !Ref Environment}
+        - {Key: Owner, Value: !Ref Owner}
+        - {Key: ManagedBy, Value: CloudFormation}
+
+  # ------------------------------------------------------- portal pod role
+  # EKS Pod Identity gives this role to ONE pod identity: namespace <Namespace>,
+  # service account <ServiceAccount> (session tags set by EKS, checked here).
+  # Read-only on the fraud team's tables; created with the permissions boundary.
+  ReaderRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      cfn-lint:
+        config:
+          # FraudKeyArn is an SSM-typed parameter: cfn-lint checks the SSM path
+          # (/pfp/<env>/fraud-base/kms/key-arn) as if it were the ARN itself.
+          ignore_checks: [W1030]
+    Properties:
+      RoleName: !Sub "${ProjectName}-${Environment}-${AppName}-reader-role"
+      Description: Portal pod (EKS Pod Identity) - reads fraud decisions and profiles. Read only.
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: PortalPodOnly
+            Effect: Allow
+            Principal:
+              Service: pods.eks.amazonaws.com
+            Action:
+              - sts:AssumeRole
+              - sts:TagSession
+            Condition:
+              StringEquals:
+                aws:RequestTag/kubernetes-namespace: !Ref Namespace
+                aws:RequestTag/kubernetes-service-account: !Ref ServiceAccount
+      Policies:
+        - PolicyName: read-fraud-data
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadFraudTables
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:BatchGetItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                  - dynamodb:DescribeTable
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${DecisionsTable}"
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${DecisionsTable}/index/*"
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ProfilesTable}"
+              # The tables are encrypted with the fraud KMS key. Decrypt only when
+              # DynamoDB asks on the pod's behalf, never directly.
+              - Sid: DecryptFraudTablesViaDynamoDbOnly
+                Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:DescribeKey
+                Resource: !Ref FraudKeyArn
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub "dynamodb.${AWS::Region}.amazonaws.com"
+      Tags:
+        - {Key: App, Value: !Ref AppName}
+        - {Key: Project, Value: !Ref ProjectName}
+        - {Key: Environment, Value: !Ref Environment}
+        - {Key: Owner, Value: !Ref Owner}
+        - {Key: ManagedBy, Value: CloudFormation}
+
+  # ------------------------------------------------------------------ SSM
+  AppRepositoryUriParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/${ProjectName}/${Environment}/${AppName}-base/ecr/portal-app"
+      Type: String
+      Value: !GetAtt AppRepository.RepositoryUri
+      Description: ECR repository URI of the portal image
+      Tags: {Project: !Ref ProjectName, Environment: !Ref Environment, App: !Ref AppName, ManagedBy: CloudFormation}
+
+  ReaderRoleArnParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/${ProjectName}/${Environment}/${AppName}-base/iam/reader-role-arn"
+      Type: String
+      Value: !GetAtt ReaderRole.Arn
+      Description: Portal pod role (EKS Pod Identity), read only on fraud data
+      Tags: {Project: !Ref ProjectName, Environment: !Ref Environment, App: !Ref AppName, ManagedBy: CloudFormation}
+
+  ServiceAccountParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/${ProjectName}/${Environment}/${AppName}-base/k8s/service-account"
+      Type: String
+      Value: !Sub "${Namespace}/${ServiceAccount}"
+      Description: Kubernetes namespace/service account the reader role is limited to
+      Tags: {Project: !Ref ProjectName, Environment: !Ref Environment, App: !Ref AppName, ManagedBy: CloudFormation}
+
+Outputs:
+  AppRepositoryUri:
+    Description: ECR repository for the portal image
+    Value: !GetAtt AppRepository.RepositoryUri
+  ReaderRoleArn:
+    Description: Portal pod role (read only on fraud data)
+    Value: !GetAtt ReaderRole.Arn

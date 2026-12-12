@@ -39,3 +39,18 @@ Then open http://localhost:8501 (`--server.address localhost`: only this compute
 | `app/portal/store.py` | Reads DynamoDB: all decisions (paged scan, capped), one card's history (`card-decided` index), one card's profile |
 | `app/portal/summary.py` | Pure pandas: totals, rule counts, payments by decision (riskiest first), decisions per 10 seconds |
 | `app/streamlit_app.py` | The page (data cached 60 seconds) |
+
+## Container image
+
+`app/Dockerfile` packs the page and its libraries into one image. It runs as a normal user (10001, not root) on port 8501. `.dockerignore` is an allow-list, so tests, `.venv` and git history never go in.
+
+| Pipeline job | When | What |
+|---|---|---|
+| `build:portal-image` | Merge request | Builds the image, then checks that it starts, isn't root, and draws the page. No AWS access. |
+| `build:portal-image:dev` | `main` | The same, then pushes to ECR `pfp-dev-portal-app`, tagged with the commit SHA |
+
+Both run only when `app/` or `.dockerignore` changes. Build it yourself (Docker Desktop must be running):
+
+```powershell
+docker build -f app/Dockerfile -t portal .
+```

@@ -1,0 +1,7 @@
+# Allow-list: the image build context holds only what app/Dockerfile copies.
+*
+!app/requirements.txt
+!app/streamlit_app.py
+!app/portal
+!app/portal/**
+**/__pycache__

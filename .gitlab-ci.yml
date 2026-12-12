@@ -2,13 +2,14 @@
 #
 # validate: YAML, Python, Helm, CloudFormation templates and security scans on every
 #           merge request and on main.
+# build:    the portal container image (app/Dockerfile). Merge requests build and test
+#           it; main also pushes it to ECR pfp-dev-portal-app.
 # deploy:   this repository's own infrastructure (infra/), using the platform team's
 #           shared templates (cloudformation-infra ci/cloudformation.yml, pinned to
 #           ci-v2). Signs in with this repository's own OIDC role; can only change
 #           pfp-<env>-portal-* stacks. dev automatic; preprod and prod need approval.
 # destroy:  manual; dev and prod need CONFIRM_DESTROY=<stack name>.
-# Later steps add: image build + ECR push (18c), the EKS cluster on demand (18d),
-# helm upgrade (18e).
+# Later steps add: the EKS cluster on demand (18d), helm upgrade (18e).
 #
 # Required CI/CD variables (protected): AWS_ROLE_ARN, CFN_EXECUTION_ROLE_ARN,
 # AWS_DEFAULT_REGION, from the pfp-bootstrap-portal stack.
@@ -126,6 +127,105 @@ test:unit:
     when: always
     reports:
       junit: report.xml
+
+# ------------------------------------------------------------------- build
+
+# Portal container image (app/Dockerfile).
+# Merge requests: build and smoke-test only, no AWS access.
+# main: the same, then sign in with OIDC and push to ECR pfp-dev-portal-app, tagged with
+# the commit SHA. Tags are immutable, so every image maps to exactly one commit; if that
+# commit's image already exists, the job skips instead of failing.
+.portal-image:
+  stage: build
+  image: docker:27
+  services:
+    - name: docker:27-dind
+      alias: docker
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+    IMAGE: portal:$CI_COMMIT_SHORT_SHA
+    PUSH: "false"
+  cache: []
+  script:
+    - apk add --no-cache curl > /dev/null
+    - |
+      if [ "$PUSH" = "true" ]; then
+        apk add --no-cache aws-cli > /dev/null
+        # OIDC sign-in, the same way as the deploy jobs: no AWS keys stored in GitLab
+        echo "$GITLAB_OIDC_TOKEN" > /tmp/web-identity-token
+        export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web-identity-token
+        export AWS_ROLE_SESSION_NAME="gitlab-${CI_PROJECT_NAME}-${CI_PIPELINE_ID}"
+        echo "Logged in to AWS as: $(aws sts get-caller-identity --query Arn --output text)"
+        REPO_URI=$(aws ssm get-parameter --name "/pfp/dev/portal-base/ecr/portal-app" \
+          --query Parameter.Value --output text)
+        if aws ecr describe-images --repository-name "${REPO_URI##*/}" \
+            --image-ids imageTag="$CI_COMMIT_SHA" > /dev/null 2>&1; then
+          echo "Image for commit $CI_COMMIT_SHA is already in ECR; nothing to do."
+          exit 0
+        fi
+      fi
+    - docker build -f app/Dockerfile -t "$IMAGE" .
+    # Smoke test 1: the container starts and answers from outside
+    - docker run -d --name portal -p 8501:8501 "$IMAGE"
+    - |
+      for i in $(seq 1 30); do
+        curl -sf http://docker:8501/_stcore/health > /tmp/health && break
+        sleep 1
+      done
+      [ -s /tmp/health ] || { echo "No answer from the container"; docker logs portal; exit 1; }
+      echo "Smoke test 1 passed: the portal answers on port 8501"
+    # Smoke test 2: it does not run as root
+    - test "$(docker exec portal id -u)" = "10001"
+    - echo "Smoke test 2 passed, running as user 10001"
+    # Smoke test 3: the health check passes even when the page is broken, so draw the whole
+    # page inside the container with one made-up payment in place of DynamoDB.
+    - |
+      docker exec -i portal python - <<'PY'
+      from streamlit.testing.v1 import AppTest
+      from portal.store import DecisionStore
+
+      class FakeStore:
+          def all_decisions(self, *args, **kwargs):
+              return [{"payment_id": "p1", "card_id": "c1", "decision": "BLOCK",
+                       "risk_score": 0.9, "amount": 25.0, "merchant": "Test shop",
+                       "decided_at": "2026-01-01T00:00:00Z",
+                       "rules_fired": [{"rule": "new_device"}]}]
+
+      DecisionStore.from_env = classmethod(lambda cls: FakeStore())
+      page = AppTest.from_file("/app/streamlit_app.py", default_timeout=60).run()
+      problems = [e.value for e in [*page.exception, *page.error]]
+      if problems or [m.value for m in page.metric] != ["1", "0", "0", "1"]:
+          raise SystemExit(f"Page is broken: {problems} {[m.value for m in page.metric]}")
+      print("Smoke test 3 passed: the page draws without errors")
+      PY
+    - docker rm -f portal > /dev/null
+    - |
+      if [ "$PUSH" = "true" ]; then
+        aws ecr get-login-password | docker login --username AWS --password-stdin "${REPO_URI%%/*}" || exit 1
+        docker tag "$IMAGE" "$REPO_URI:$CI_COMMIT_SHA" || exit 1
+        docker push "$REPO_URI:$CI_COMMIT_SHA" || exit 1
+        echo "Pushed portal-app:$CI_COMMIT_SHA (scanned on push)"
+      fi
+
+build:portal-image:
+  extends: .portal-image
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: &portal-image-files
+        - app/**/*
+        - .dockerignore
+
+build:portal-image:dev:
+  extends: .portal-image
+  id_tokens:
+    GITLAB_OIDC_TOKEN:
+      aud: https://gitlab.com
+  variables:
+    PUSH: "true"
+  interruptible: false
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: *portal-image-files
 
 # ------------------------------------------------- infrastructure (infra/)
 

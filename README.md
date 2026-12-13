@@ -85,4 +85,4 @@ The cluster exists only during a demo.
 | **On** | 1. In `cloudformation-infra`, set `EnableInterfaceEndpoints` to `"true"` in `environments/dev/network.json` and merge. 2. Here, run the manual job `deploy:portal-eks:dev` (15 to 20 minutes). 3. Run `deploy:portal-app:dev` to install the portal. |
 | **Off** | 1. Run the manual job `destroy:portal-eks:dev` (the portal goes with it). 2. In `cloudformation-infra`, set the value back to `"false"` and merge, then run a new pipeline on `main` with `ALLOW_DESTRUCTIVE_CHANGES` = `true`. |
 
-Destroy the cluster **before** turning the endpoints off: the node needs them. Kubernetes access is limited to the `portal` namespace, for this pipeline and one person; nobody is cluster admin.
+Destroy the cluster **before** turning the endpoints off: the node needs them. Only this pipeline and one person may change anything, and only in the `portal` namespace. That person can also look at the rest of the cluster (no secrets), so the EKS console works; nobody is cluster admin.

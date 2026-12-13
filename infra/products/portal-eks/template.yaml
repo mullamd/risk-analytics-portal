@@ -216,7 +216,7 @@ Resources:
 
   # metrics-server (CPU and memory numbers for kubectl top) has a second job here: it
   # is installed INTO the portal namespace, which makes EKS create that namespace.
-  # Nobody has a role that can: the pipeline and the viewer may only work inside it.
+  # Nobody has a role that can: the pipeline and the viewer may only change things inside it.
   MetricsServerAddon:
     Type: AWS::EKS::Addon
     DependsOn: NodeGroup
@@ -252,7 +252,8 @@ Resources:
         - {Key: ManagedBy, Value: CloudFormation}
 
   # ------------------------------------------------------- who may enter
-  # Two identities, both limited to the portal namespace. Nobody is cluster admin.
+  # Two identities. Both may change things only in the portal namespace; the person may
+  # also look at the rest of the cluster (no secrets). Nobody is cluster admin.
   PipelineAccess:                       # helm upgrade from GitLab
     Type: AWS::EKS::AccessEntry
     Properties:
@@ -281,6 +282,10 @@ Resources:
           AccessScope:
             Type: namespace
             Namespaces: [!Ref Namespace]
+        # Read only, whole cluster: the EKS console lists pods for all namespaces at once
+        - PolicyArn: !Sub "arn:${AWS::Partition}:eks::aws:cluster-access-policy/AmazonEKSViewPolicy"
+          AccessScope:
+            Type: cluster
       Tags:
         - {Key: App, Value: !Ref AppName}
         - {Key: Project, Value: !Ref ProjectName}

@@ -11,7 +11,7 @@ depends_on:
   - pfp-bootstrap-portal and pfp-bootstrap-portal-eks (pipeline roles, permissions boundary)
   - fraud-base and fraud-data of the same environment (payment-fraud-platform), read through SSM
 
-used_by: [portal-cluster (EKS, Step 18d), the Helm release (Step 18e)]
+used_by: [portal-eks (Step 18d), the Helm release (Step 18e)]
 
 parameters:
   ProjectName: Project prefix (default pfp)

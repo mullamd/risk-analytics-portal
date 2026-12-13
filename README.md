@@ -2,9 +2,67 @@
 
 A Streamlit portal for bank risk analytics, deployed to Amazon EKS with Helm.
 
+## The project in one picture
+
+```mermaid
+flowchart LR
+  PAY["Card payment<br/>(made-up data)"] --> K["Kafka<br/>carries payments"]
+  K --> SC["Fraud scoring<br/>Lambda, 5 rules"]
+  SC --> DEC[("Decisions<br/>DynamoDB, S3")]
+  DEC --> POR["Portal<br/>web page on EKS"]
+  DEC -.-> AG["AI agent<br/>explains why<br/>(planned)"]
+  AG -.-> POR
+  POR --> PER["Analyst<br/>a person decides"]
+
+  classDef mine fill:#d5ecea,stroke:#0d7a73,stroke-width:3px,color:#16232a
+  classDef built fill:#ffffff,stroke:#0d7a73,color:#16232a
+  classDef planned fill:#ffffff,stroke:#8a9aa1,stroke-dasharray:5 4,color:#4a5d66
+  classDef person fill:#f1efe8,stroke:#5f5e5a,color:#2c2c2a
+  class POR mine
+  class K,SC,DEC built
+  class AG planned
+  class PAY,PER person
+```
+
+Bold green: this repository. Thin green: the fraud team, built. Dashed: planned.
+
+### How it works
+
+1. **A payment arrives** in Kafka, a message line that never loses its place.
+2. **Five rules score it** in a Lambda: APPROVE, REVIEW or BLOCK, with the reasons.
+3. **The decision is saved** in DynamoDB (fast lookups) and S3 (history, SQL with Athena).
+4. **An analyst sees it** in the portal, riskiest payments first. Next, an AI agent will write a short report for each risky payment; a person always decides.
+
+**Proven on AWS:** 1,000 payments scored end to end in about a minute, 0 errors: **922 approved, 43 to review, 35 blocked**. The portal then read them from a private EKS cluster with a read-only role. Kafka, the Lambdas and EKS run only during a demo, so the platform costs about $1 a month when idle.
+
+### How the portal runs
+
+```mermaid
+flowchart LR
+  DEV["Push or button<br/>in GitLab"] --> RUN["GitLab runner<br/>(pipeline jobs)"]
+  RUN -->|"OIDC, no keys"| CFN["CloudFormation<br/>cluster, node, access"]
+  RUN -->|"helm upgrade"| POD
+  CFN --> EKS
+  subgraph EKS["EKS cluster, on demand"]
+    POD["Portal pod<br/>namespace portal"]
+  end
+  ECR["ECR image"] --> POD
+  POD -->|"Pod Identity, read only"| DDB[("DynamoDB<br/>decisions, profiles")]
+  ME["Browser on the laptop"] -->|"kubectl port-forward"| POD
+
+  classDef ondemand fill:#fff4e5,stroke:#b26b00,color:#4a2c00
+  classDef always fill:#eeedfe,stroke:#534ab7,color:#26215c
+  class CFN,POD ondemand
+  class ECR,DDB always
+```
+
+Orange: created only for a demo. Purple: always there.
+
+## Use cases
+
 | Use case | Status | Backend |
 |---|---|---|
-| Payment fraud | In progress | [`payment-fraud-platform`](https://gitlab.com/cloud-engineering-lab1/payment-fraud-platform) |
+| Payment fraud | Working: decisions, reasons and card history | [`payment-fraud-platform`](https://gitlab.com/cloud-engineering-lab1/payment-fraud-platform) |
 | AML monitoring | Planned | |
 | Credit risk | Planned | |
 

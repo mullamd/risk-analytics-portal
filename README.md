@@ -56,13 +56,33 @@ Both run only when `app/` or `.dockerignore` changes. Build it yourself (Docker 
 docker build -f app/Dockerfile -t portal .
 ```
 
+## Install the portal in the cluster (Helm)
+
+`helm/portal/` tells Kubernetes how to run the image: one pod, its identity (`portal-reader`, read only on the fraud tables) and a private address inside the cluster. Nothing is open to the internet.
+
+| Protection | How |
+|---|---|
+| Not root, can't gain more rights | User 10001, no privilege escalation, all Linux capabilities dropped |
+| Can't change its own files | Read-only file system; only `/tmp` is writable |
+| Broken pod is noticed | Health checks on `/_stcore/health`; the job fails and puts the previous version back |
+| No account numbers in Git | The job reads the image address and table names from SSM |
+
+With the cluster on, run the manual job `deploy:portal-app:dev`. It installs the newest image in ECR. Then open the portal from your laptop (needs `kubectl` 1.36 or newer and your own AWS sign-in):
+
+```powershell
+aws eks update-kubeconfig --name pfp-dev-portal-eks --region us-east-1
+kubectl port-forward -n portal service/portal 8501:80
+```
+
+Open http://localhost:8501 and keep the second command running. Stop it with Ctrl+C.
+
 ## Turn the EKS cluster on and off
 
 The cluster exists only during a demo.
 
 | | Steps |
 |---|---|
-| **On** | 1. In `cloudformation-infra`, set `EnableInterfaceEndpoints` to `"true"` in `environments/dev/network.json` and merge. 2. Here, run the manual job `deploy:portal-eks:dev` (15 to 20 minutes). |
-| **Off** | 1. Run the manual job `destroy:portal-eks:dev`. 2. In `cloudformation-infra`, set the value back to `"false"` and merge, then run a new pipeline on `main` with `ALLOW_DESTRUCTIVE_CHANGES` = `true`. |
+| **On** | 1. In `cloudformation-infra`, set `EnableInterfaceEndpoints` to `"true"` in `environments/dev/network.json` and merge. 2. Here, run the manual job `deploy:portal-eks:dev` (15 to 20 minutes). 3. Run `deploy:portal-app:dev` to install the portal. |
+| **Off** | 1. Run the manual job `destroy:portal-eks:dev` (the portal goes with it). 2. In `cloudformation-infra`, set the value back to `"false"` and merge, then run a new pipeline on `main` with `ALLOW_DESTRUCTIVE_CHANGES` = `true`. |
 
 Destroy the cluster **before** turning the endpoints off: the node needs them. Kubernetes access is limited to the `portal` namespace, for this pipeline and one person; nobody is cluster admin.

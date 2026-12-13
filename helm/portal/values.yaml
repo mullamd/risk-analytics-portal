@@ -1,0 +1,23 @@
+# Settings for the portal. The pipeline job deploy:portal-app:dev fills in the empty
+# ones from AWS (SSM parameters and ECR), so no account number is stored in Git.
+
+image:
+  repository: ""        # ECR repository, from /pfp/<env>/portal-base/ecr/portal-app
+  tag: ""               # git commit of the image, the newest one in ECR
+
+# Must match the pod role link in infra/products/portal-eks (EKS Pod Identity):
+# any other name gets no AWS access.
+serviceAccount:
+  name: portal-reader
+
+config:
+  environment: dev
+  awsRegion: us-east-1
+  decisionsTable: ""    # from /pfp/<env>/fraud-data/dynamodb/decisions-table
+  profilesTable: ""     # from /pfp/<env>/fraud-data/dynamodb/profiles-table
+
+replicas: 1             # one node and one viewer at a time; more would cost a bigger node
+
+resources:
+  requests: {cpu: 100m, memory: 256Mi}    # reserved on the node
+  limits: {memory: 768Mi}                 # restarted above this; no CPU limit, so pages draw fast

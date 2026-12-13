@@ -9,7 +9,8 @@
 #           ci-v2). Signs in with this repository's own OIDC role; can only change
 #           pfp-<env>-portal-* stacks. dev automatic; preprod and prod need approval.
 # destroy:  manual; dev and prod need CONFIRM_DESTROY=<stack name>.
-# A later step adds helm upgrade (18e).
+# The portal itself is installed with Helm (helm/portal/) by deploy:portal-app:dev:
+# manual, dev only, needs the EKS cluster to be on.
 #
 # Required CI/CD variables (protected): AWS_ROLE_ARN, CFN_EXECUTION_ROLE_ARN,
 # AWS_DEFAULT_REGION, from the pfp-bootstrap-portal stack.
@@ -75,14 +76,26 @@ lint:python:
 
 lint:helm:
   stage: validate
-  image:
-    name: alpine/helm:3
+  image: &helm-image
+    name: alpine/k8s:1.36.0       # helm 4, kubectl and the AWS CLI; same image as the deploy job
     entrypoint: [""]
+  cache: []
   rules:
     - exists:
         - "helm/**/Chart.yaml"
   script:
-    - for chart in helm/*/; do helm lint "$chart"; done
+    # Made-up values for the settings the deploy job normally reads from AWS
+    - >-
+      helm lint --strict helm/portal
+      --set image.repository=example,image.tag=test,config.decisionsTable=d,config.profilesTable=p
+    - >-
+      helm template portal helm/portal --namespace portal
+      --set image.repository=example,image.tag=test,config.decisionsTable=d,config.profilesTable=p
+    # A missing setting must stop the deploy instead of starting a broken pod
+    - |
+      if helm template portal helm/portal > /dev/null 2>&1; then
+        echo "The chart accepted empty settings"; exit 1
+      fi
 
 validate:cloudformation:
   stage: validate
@@ -257,3 +270,73 @@ deploy:portal-eks:dev:
       when: manual
       allow_failure: true
 destroy:portal-eks:dev: {extends: .destroy-dev, variables: {PRODUCT: portal-eks, REQUIRE_CONFIRMATION: "false"}}
+
+# ------------------------------------------------------ the portal app (helm/)
+
+# Installs or updates the portal in the EKS cluster. Manual: it needs the cluster, so
+# first run deploy:portal-eks:dev. Destroying the cluster removes the portal too.
+# - installs the NEWEST image in ECR: commits that don't change app/ build no image
+# - Helm waits until the pod is healthy. If it isn't, the job prints the reason, puts
+#   the previous version back (or removes a failed first install) and fails
+deploy:portal-app:dev:
+  stage: deploy
+  image: *helm-image
+  interruptible: false
+  cache: []
+  needs: []
+  id_tokens:
+    GITLAB_OIDC_TOKEN:
+      aud: https://gitlab.com
+  variables:
+    TARGET_ENV: dev
+    KUBECONFIG: /tmp/kubeconfig
+    NAMESPACE: portal
+  environment:
+    name: dev/portal-app
+  resource_group: portal-app-dev
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+  script:
+    # OIDC sign-in, the same way as the other deploy jobs: no AWS keys stored in GitLab
+    - echo "$GITLAB_OIDC_TOKEN" > /tmp/web-identity-token
+    - export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web-identity-token
+    - export AWS_ROLE_SESSION_NAME="gitlab-${CI_PROJECT_NAME}-${CI_PIPELINE_ID}"
+    - |
+      ssm() { aws ssm get-parameter --name "/pfp/$TARGET_ENV/$1" --query Parameter.Value --output text; }
+
+      CLUSTER=$(ssm portal-eks/cluster-name 2>/dev/null) || {
+        echo "The EKS cluster is off. Run deploy:portal-eks:$TARGET_ENV first."; exit 1; }
+      REPO_URI=$(ssm portal-base/ecr/portal-app) || exit 1
+      DECISIONS=$(ssm fraud-data/dynamodb/decisions-table) || exit 1
+      PROFILES=$(ssm fraud-data/dynamodb/profiles-table) || exit 1
+      TAG=$(aws ecr describe-images --repository-name "${REPO_URI##*/}" --filter tagStatus=TAGGED \
+        --query 'sort_by(imageDetails,&imagePushedAt)[-1].imageTags[0]' --output text) || exit 1
+      [ -n "$TAG" ] && [ "$TAG" != "None" ] || { echo "No portal image in ECR"; exit 1; }
+      echo "Installing portal-app:$TAG into $CLUSTER"
+
+      aws eks update-kubeconfig --name "$CLUSTER" > /dev/null || exit 1
+      if helm upgrade --install portal helm/portal --namespace "$NAMESPACE" \
+          --set image.repository="$REPO_URI" --set-string image.tag="$TAG" \
+          --set config.environment="$TARGET_ENV" --set config.awsRegion="$AWS_DEFAULT_REGION" \
+          --set config.decisionsTable="$DECISIONS" --set config.profilesTable="$PROFILES" \
+          --wait --timeout 5m; then
+        kubectl get deployment,pods,service --namespace "$NAMESPACE"
+        echo "Portal is running. Open it: kubectl port-forward -n $NAMESPACE service/portal 8501:80"
+        exit 0
+      fi
+
+      echo "The portal did not become healthy. Reason:"
+      POD="app.kubernetes.io/name=portal"
+      kubectl describe pods --namespace "$NAMESPACE" -l "$POD" | tail -40 || true
+      kubectl logs --namespace "$NAMESPACE" -l "$POD" --tail 40 || true
+      GOOD=$(helm history portal --namespace "$NAMESPACE" -o json | jq -r '[.[] | select(.status=="superseded" or .status=="deployed")][-1].revision // empty' || true)
+      if [ -n "$GOOD" ]; then
+        echo "Putting back version $GOOD"
+        helm rollback portal "$GOOD" --namespace "$NAMESPACE" --wait --timeout 5m
+      else
+        echo "First install: removing it"
+        helm uninstall portal --namespace "$NAMESPACE" --wait --timeout 2m
+      fi
+      exit 1

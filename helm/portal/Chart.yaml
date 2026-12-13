@@ -1,0 +1,7 @@
+apiVersion: v2
+name: portal
+description: Risk analytics portal (Streamlit) on Amazon EKS
+type: application
+version: 0.1.0        # the chart itself; raise it when the templates change
+# No appVersion: the running version is the image tag (the git commit that built it),
+# chosen by the pipeline job deploy:portal-app:dev.

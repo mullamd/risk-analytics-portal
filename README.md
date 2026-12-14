@@ -1,6 +1,8 @@
 # Risk Analytics Portal
 
-A Streamlit portal for bank risk analytics, deployed to Amazon EKS with Helm.
+A Streamlit portal for bank risk analytics, deployed to Amazon EKS with Helm. It shows every fraud decision, why it was made, and the AI agent's investigation reports.
+
+![The portal: 1,000 payments, 922 approved, 43 to review and 35 blocked, with the riskiest payments first](docs/images/portal-overview.png)
 
 ## The project in one picture
 
@@ -10,32 +12,55 @@ flowchart LR
   K --> SC["Fraud scoring<br/>Lambda, 5 rules"]
   SC --> DEC[("Decisions<br/>DynamoDB, S3")]
   DEC --> POR["Portal<br/>web page on EKS"]
-  DEC -.-> AG["AI agent<br/>explains why<br/>(planned)"]
-  AG -.-> POR
+  DEC --> AG["AI agent<br/>explains why<br/>Claude on Bedrock"]
+  AG --> POR
   POR --> PER["Analyst<br/>a person decides"]
 
   classDef mine fill:#d5ecea,stroke:#0d7a73,stroke-width:3px,color:#16232a
   classDef built fill:#ffffff,stroke:#0d7a73,color:#16232a
-  classDef planned fill:#ffffff,stroke:#8a9aa1,stroke-dasharray:5 4,color:#4a5d66
   classDef person fill:#f1efe8,stroke:#5f5e5a,color:#2c2c2a
   class POR mine
-  class K,SC,DEC built
-  class AG planned
+  class K,SC,DEC,AG built
   class PAY,PER person
 ```
 
-Bold green: this repository. Thin green: the fraud team, built. Dashed: planned.
+Bold green: this repository. Thin green: the fraud team.
 
 ### How it works
 
 1. **A payment arrives** in Kafka, a message line that never loses its place.
 2. **Five rules score it** in a Lambda: APPROVE, REVIEW or BLOCK, with the reasons.
 3. **The decision is saved** in DynamoDB (fast lookups) and S3 (history, SQL with Athena).
-4. **An analyst sees it** in the portal, riskiest payments first. Next, an AI agent will write a short report for each risky payment; a person always decides.
+4. **An AI agent investigates** REVIEW and BLOCK payments when someone starts it, and writes a short report with its evidence.
+5. **An analyst reads it** in the portal, riskiest payments first. The agent recommends; a person always decides.
 
 **Proven on AWS:** 1,000 payments scored end to end in about a minute, 0 errors: **922 approved, 43 to review, 35 blocked**. The portal then read them from a private EKS cluster with a read-only role. Kafka, the Lambdas and EKS run only during a demo, so the platform costs about $1 a month when idle.
 
-### How the portal runs
+## Three payments, three decisions
+
+All data is synthetic: the cards, shops and payments are made up by a simulator.
+
+### Approved: no report needed
+
+The payment looks normal, or only one small signal fired. It passes, and no AI is used, which saves money.
+
+![Approved payments with a low risk score](docs/images/portal-approved.png)
+
+### Review: the $4.49 payment
+
+It looks harmless. The agent saw that it was the start of a **card-testing attack**: a thief tries a stolen card with tiny amounts first. A new device appeared, and six more small payments followed in four minutes.
+
+![AI report for a $4.49 payment in review: likely fraud](docs/images/report-review.png)
+
+### Blocked: India to Russia in 25 minutes
+
+The same card was used in India and, 25 minutes later, in Russia, with a new device and 6 times the usual amount.
+
+![AI report for a blocked $505.83 payment: likely fraud](docs/images/report-blocked.png)
+
+Every finding names where it was found, so the analyst can check it. The portal shows reports as plain text: a report can repeat a merchant name that a stranger wrote, so nothing in it may become a link or code.
+
+## How the portal runs
 
 ```mermaid
 flowchart LR
@@ -62,7 +87,7 @@ Orange: created only for a demo. Purple: always there.
 
 | Use case | Status | Backend |
 |---|---|---|
-| Payment fraud | Working: decisions, reasons and card history | [`payment-fraud-platform`](https://gitlab.com/cloud-engineering-lab1/payment-fraud-platform) |
+| Payment fraud | Working: decisions, reasons, AI investigation reports and card history | [`payment-fraud-platform`](https://gitlab.com/cloud-engineering-lab1/payment-fraud-platform) |
 | AML monitoring | Planned | |
 | Credit risk | Planned | |
 
@@ -96,7 +121,7 @@ Then open http://localhost:8501 (`--server.address localhost`: only this compute
 | Code | What |
 |---|---|
 | `app/portal/store.py` | Reads DynamoDB: all decisions (paged scan, capped), one card's history (`card-decided` index), one card's profile |
-| `app/portal/summary.py` | Pure pandas: totals, rule counts, payments by decision (riskiest first), decisions per 10 seconds |
+| `app/portal/summary.py` | Pure pandas: totals, rule counts, payments by decision (riskiest first), decisions per 10 seconds, the AI reports as safe text |
 | `app/streamlit_app.py` | The page (data cached 60 seconds) |
 
 ## Container image

@@ -16,8 +16,11 @@ from botocore.exceptions import BotoCoreError, ClientError
 from portal.store import DecisionStore
 from portal.summary import (
     VERDICTS,
+    investigations,
     payments,
     per_interval,
+    report_html,
+    report_title,
     rule_counts,
     rules_text,
     to_frame,
@@ -96,6 +99,21 @@ st.dataframe(
     column_config=PAYMENT_COLUMNS,
 )
 st.caption(f"{len(shown):,} payments, riskiest first")
+
+# ------------------------------------------------------------- AI reports
+st.subheader("AI investigation reports")
+reports, waiting = investigations(decisions)
+if reports:
+    picked = st.selectbox(
+        "Choose a report",
+        range(len(reports)),
+        format_func=lambda i: report_title(reports[i]),
+    )
+    with st.container(border=True):
+        st.html(report_html(reports[picked]))
+else:
+    st.write("No reports yet.")
+st.caption(f"{len(reports):,} reports · {waiting:,} payments waiting for the AI agent")
 
 # ---------------------------------------------------------------- charts
 chart_left, chart_right = st.columns(2)

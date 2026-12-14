@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from html import escape
 from typing import Any
 
 import pandas as pd
@@ -17,6 +18,20 @@ RULE_LABELS = {
     "velocity": "Velocity",
     "amount_spike": "Amount spike",
     "geo_mismatch": "Geo mismatch",
+}
+
+# The AI agent's answers (payment-fraud-platform, docs/DATA-CONTRACT.md section 4).
+# code: (label shown, color); the same colors as the decisions
+AGENT_VERDICTS = {
+    "LIKELY_FRAUD": ("Likely fraud", "#E24B4A"),
+    "LIKELY_LEGIT": ("Likely legitimate", "#378ADD"),
+    "NEEDS_MORE_INFO": ("Needs more information", "#EF9F27"),
+}
+EVIDENCE_SOURCES = {
+    "get_case": "The payment",
+    "get_customer_profile": "Customer profile",
+    "get_recent_activity": "Before the payment",
+    "get_later_activity": "After the payment",
 }
 
 
@@ -93,3 +108,63 @@ def per_interval(df: pd.DataFrame, seconds: int = 10, last: int = 60) -> pd.Data
     table.index = table.index.strftime("%H:%M:%S" if one_day else "%m-%d %H:%M:%S")
     table.index.name = "time (UTC)"
     return table
+
+
+def investigations(decisions: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """Payments with a finished AI report (newest report first), and how many still wait."""
+    done = [
+        d
+        for d in decisions
+        if d.get("investigation_status") == "COMPLETED" and d.get("investigation")
+    ]
+    done.sort(key=lambda d: str(d["investigation"].get("completed_at", "")), reverse=True)
+    waiting = sum(d.get("investigation_status") in ("PENDING", "FAILED") for d in decisions)
+    return done, waiting
+
+
+def report_title(decision: dict[str, Any]) -> str:
+    """One line for the list of reports, for example "Likely fraud: $4.49 at GiftCardHub"."""
+    code = decision["investigation"].get("verdict", "")
+    label, _ = AGENT_VERDICTS.get(code, (code or "No verdict", ""))
+    amount, shop = float(decision.get("amount", 0)), decision.get("merchant", "?")
+    return f"{label}: ${amount:,.2f} at {shop} ({decision['payment_id']})"
+
+
+def report_html(decision: dict[str, Any]) -> str:
+    """The AI report as HTML. Every value is escaped: the report can repeat a merchant name
+    that a stranger wrote, so nothing in it may become a link, an image or code on the page."""
+    report = decision["investigation"]
+    code = str(report.get("verdict", ""))
+    label, color = AGENT_VERDICTS.get(code, (code or "No verdict", "inherit"))
+    payment = [
+        f"${float(decision.get('amount', 0)):,.2f}",
+        decision.get("merchant", "?"),
+        decision.get("country", "?"),
+        VERDICTS.get(decision.get("decision", ""), "?"),
+        decision.get("card_id", "?"),
+        str(decision.get("timestamp", ""))[:19].replace("T", " ") + " UTC",
+    ]
+    evidence = "".join(
+        f"<tr><td style='padding:4px 24px 4px 0'>{_text(e.get('finding'))}</td>"
+        f"<td style='padding:4px 0;white-space:nowrap;vertical-align:top;opacity:.7'>"
+        f"{_text(EVIDENCE_SOURCES.get(e.get('source'), e.get('source')))}</td></tr>"
+        for e in report.get("evidence", [])
+    )
+    actions = "".join(f"<li>{_text(a)}</li>" for a in report.get("recommended_actions", []))
+    written = str(report.get("completed_at", ""))[:16].replace("T", " ")
+    return (
+        f"<p><strong style='color:{color};font-size:1.2em'>{_text(label)}</strong>"
+        f" &middot; {_text(report.get('confidence', '?'))} confidence</p>"
+        f"<p style='opacity:.7'>{' &middot; '.join(_text(p) for p in payment)}</p>"
+        f"<p>{_text(report.get('summary'))}</p>"
+        "<table style='border:none'><thead><tr><th style='text-align:left'>Evidence</th>"
+        f"<th style='text-align:left'>Found in</th></tr></thead>"
+        f"<tbody>{evidence}</tbody></table>"
+        f"<p style='margin-top:1em'><strong>Suggested next steps</strong></p><ul>{actions}</ul>"
+        f"<p style='opacity:.7'>Written by AI ({_text(report.get('model_id', '?'))}) on "
+        f"{_text(written)} UTC. It can make mistakes: a person makes the final decision.</p>"
+    )
+
+
+def _text(value: Any) -> str:
+    return escape(str(value if value is not None else ""))

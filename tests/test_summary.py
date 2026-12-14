@@ -1,4 +1,14 @@
-from portal.summary import payments, per_interval, rule_counts, rule_label, to_frame, totals
+from portal.summary import (
+    investigations,
+    payments,
+    per_interval,
+    report_html,
+    report_title,
+    rule_counts,
+    rule_label,
+    to_frame,
+    totals,
+)
 
 
 def decision(pid, verdict, amount=10.0, risk=0.0, rules=(), at="2026-12-11T17:25:09.932Z"):
@@ -83,3 +93,80 @@ def test_missing_fields_do_not_break_the_page():
 
 def test_rule_label_for_unknown_rule():
     assert rule_label("night_time") == "Night time"
+
+
+# ---------------------------------------------------------------- AI reports
+
+
+def investigated(pid, at="2026-12-14T15:30:00.000Z", merchant="Shop", **report):
+    return {
+        **decision(pid, "REVIEW", amount=4.49, risk=0.4),
+        "merchant": merchant,
+        "country": "US",
+        "timestamp": "2026-12-09T22:34:47Z",
+        "investigation_status": "COMPLETED",
+        "investigation": {
+            "verdict": "LIKELY_FRAUD",
+            "confidence": "high",
+            "summary": "Seven tiny payments in four minutes.",
+            "evidence": [{"finding": "Six more payments.", "source": "get_later_activity"}],
+            "recommended_actions": ["Call the customer."],
+            "model_id": "test-model",
+            "completed_at": at,
+            **report,
+        },
+    }
+
+
+def test_investigations_newest_first_and_waiting_count():
+    waiting = {**decision("w", "BLOCK"), "investigation_status": "PENDING"}
+    failed = {
+        **decision("f", "BLOCK"),
+        "investigation_status": "FAILED",
+        "investigation": {"error": "turn limit"},
+    }
+    old, new = investigated("old", at="2026-12-13T10:00:00.000Z"), investigated("new")
+    done, count = investigations([*SAMPLE, waiting, old, failed, new])
+    assert [d["payment_id"] for d in done] == ["new", "old"]
+    assert count == 2
+
+
+def test_report_shows_every_part_in_plain_words():
+    page = report_html(investigated("p1"))
+    for part in (
+        "Likely fraud",
+        "high confidence",
+        "$4.49",
+        "Seven tiny payments in four minutes.",
+        "Six more payments.",
+        "After the payment",
+        "Call the customer.",
+        "a person makes the final decision",
+    ):
+        assert part in page
+    assert report_title(investigated("p1")) == "Likely fraud: $4.49 at Shop (p1)"
+
+
+def test_text_in_a_report_can_never_become_code_or_a_link():
+    trick = "<img src=x onerror=alert(1)><a href='https://bad.example'>click</a>"
+    page = report_html(
+        investigated(
+            "p1",
+            merchant=trick,
+            verdict=trick,
+            confidence=trick,
+            summary=trick,
+            evidence=[{"finding": trick, "source": trick}],
+            recommended_actions=[trick],
+            model_id=trick,
+            completed_at=trick,
+        )
+    )
+    assert "<img" not in page and "<a " not in page
+    assert page.count("&lt;img") >= 7
+
+
+def test_a_report_with_missing_parts_still_shows():
+    thin = {"payment_id": "p1", "investigation": {"verdict": "SOMETHING_NEW"}}
+    assert "SOMETHING_NEW" in report_html(thin)
+    assert "SOMETHING_NEW" in report_title(thin)

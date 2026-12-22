@@ -12,7 +12,7 @@ depends_on:
   - portal-base of the same environment (the portal pod's role)
   - pfp-bootstrap-portal and pfp-bootstrap-portal-eks (pipeline, cluster and node roles)
 
-used_by: [the Helm release (Step 18e)]
+used_by: [the Helm release]
 
 parameters:
   ProjectName: Project prefix (default pfp)

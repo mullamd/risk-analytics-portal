@@ -4,7 +4,7 @@ Description: >-
   with the network's interface endpoints: deploy it for a demo, destroy it after.
   One private worker node, EKS add-ons, the link between the portal pod and its
   read-only role, and Kubernetes access limited to the portal namespace. Holds no
-  data. The portal itself is installed into it by Helm (Step 18e).
+  data. The portal itself is installed into it by Helm.
 
 Metadata:
   cfn-lint:

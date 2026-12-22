@@ -31,7 +31,6 @@ stages:
   - test
   - build
   - deploy
-  - verify
   - destroy
 
 variables:

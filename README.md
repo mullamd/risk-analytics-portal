@@ -2,6 +2,8 @@
 
 A Streamlit portal for risk analytics, deployed to Amazon EKS with Helm. It shows every fraud decision, why it was made, and the AI agent's investigation reports.
 
+**[Project 1: Payment Fraud Detection, the whole project in diagrams](PROJECT-1-Payment-Fraud-Detection.md)**
+
 ![The portal: 1,000 payments, 922 approved, 43 to review and 35 blocked, with the riskiest payments first](docs/images/portal-overview.png)
 
 ## The project in one picture

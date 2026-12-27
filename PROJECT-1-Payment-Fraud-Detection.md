@@ -24,7 +24,7 @@ Repo 1 is the base, repo 2 does the work, and repo 3 shows the result.
 
 <div align="center">
 
-## Repo 1: the foundation
+# Repo 1: the foundation
 
 `cloudformation-infra` builds the network, the sign-in, and the shared pipeline.
 
@@ -116,7 +116,7 @@ This path needs only the two free endpoints.
 
 <div align="center">
 
-## Repo 2: the fraud system
+# Repo 2: the fraud system
 
 `payment-fraud-platform` checks each payment, saves the decision, and explains it with AI.
 
@@ -192,7 +192,7 @@ One image runs as three Lambdas. Only the starting command is different.
 
 <div align="center">
 
-## Repo 3: the portal
+# Repo 3: the portal
 
 `risk-analytics-portal` shows the result to a person.
 

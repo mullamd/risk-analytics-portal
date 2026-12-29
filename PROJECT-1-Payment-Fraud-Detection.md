@@ -276,7 +276,13 @@ The payments are made up. Account numbers and resource IDs were removed.
 
 </div>
 
-## The foundation
+<div align="center">
+
+## Repo 1: the foundation
+
+**[gitlab.com/cloud-engineering-lab1/cloudformation-infra](https://gitlab.com/cloud-engineering-lab1/cloudformation-infra)**
+
+</div>
 
 ### The CloudFormation stacks
 
@@ -318,7 +324,13 @@ This is how the three repositories share names and IDs.
 
 Repo 1 and repo 2 save the values here. Nobody copies an ID by hand.
 
-## The fraud system
+<div align="center">
+
+## Repo 2: the fraud system
+
+**[gitlab.com/cloud-engineering-lab1/payment-fraud-platform](https://gitlab.com/cloud-engineering-lab1/payment-fraud-platform)**
+
+</div>
 
 ### The fraud system pipeline
 
@@ -384,7 +396,13 @@ Athena reads the history in S3 with normal SQL.
 
 The same numbers again: 922, 43 and 35.
 
-## The portal
+<div align="center">
+
+## Repo 3: the portal
+
+**[gitlab.com/cloud-engineering-lab1/risk-analytics-portal](https://gitlab.com/cloud-engineering-lab1/risk-analytics-portal)**
+
+</div>
 
 ### The portal pipeline
 

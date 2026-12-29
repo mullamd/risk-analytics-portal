@@ -263,3 +263,189 @@ The pipeline tests the code, builds the image, and deploys the portal.
 ![The portal pipeline and the demo](docs/images/project-1/28-pipeline-repo-3.png)
 
 Checking and building are automatic. The expensive cluster starts only when you click.
+
+---
+
+<div align="center">
+
+# The real system
+
+These pictures come from the project running on AWS on December 29, 2026.
+
+The payments are made up. Account numbers and resource IDs were removed.
+
+</div>
+
+## The foundation
+
+### The CloudFormation stacks
+
+Each part of the project is a CloudFormation stack.
+
+![The CloudFormation stacks, real screenshot](docs/images/project-1/29-real-stacks.png)
+
+Eight stacks in dev. The pipelines created every one of them from code.
+
+### The foundation pipeline
+
+GitLab checks the template, then deploys the network.
+
+![The foundation pipeline, real screenshot](docs/images/project-1/30-real-pipeline-repo-1.png)
+
+Only dev is deployed. The preprod and prod jobs wait for a person.
+
+### The network
+
+AWS draws this map of the network: 4 subnets in 2 zones.
+
+![The network, real screenshot](docs/images/project-1/31-real-vpc-map.png)
+
+AWS says it on the right: "0 private subnets route to the Internet".
+
+### The endpoints
+
+The private network reaches AWS services through endpoints.
+
+![The endpoints, real screenshot](docs/images/project-1/32-real-endpoints.png)
+
+2 gateway endpoints are free. 13 interface endpoints are turned on only for a demo.
+
+### Parameter Store
+
+This is how the three repositories share names and IDs.
+
+![Parameter Store, real screenshot](docs/images/project-1/33-real-parameters.png)
+
+Repo 1 and repo 2 save the values here. Nobody copies an ID by hand.
+
+## The fraud system
+
+### The fraud system pipeline
+
+One pipeline tests the code, deploys it, and runs the demo.
+
+![The fraud system pipeline, real screenshot](docs/images/project-1/34-real-pipeline-repo-2.png)
+
+The two demo jobs send 1,000 payments and start the AI agent.
+
+### The scoring image in ECR
+
+The pipeline builds one image for the fraud code and saves it in ECR.
+
+![The scoring image in ECR, real screenshot](docs/images/project-1/35-real-ecr-scoring.png)
+
+Each tag is a Git commit, so we always know which code is running.
+
+### Kafka
+
+The simulator writes payments to Kafka, and the scoring Lambda reads them.
+
+![Kafka, real screenshot](docs/images/project-1/36-real-kafka.png)
+
+The two charts show the payments going in and coming out.
+
+### Live decisions
+
+Each line is one payment, with its decision, its score and the rules it broke.
+
+![Live decisions, real screenshot](docs/images/project-1/37-real-live-feed.png)
+
+1,000 payments: 922 approved, 43 to review and 35 blocked.
+
+### The live dashboard
+
+CloudWatch counts the same decisions and watches the system.
+
+![The live dashboard, real screenshot](docs/images/project-1/38-real-dashboard.png)
+
+The Kafka lag goes up when payments arrive, then back to 0. Nothing is left waiting.
+
+### One blocked payment
+
+DynamoDB finds one payment by its ID.
+
+![One blocked payment, real screenshot](docs/images/project-1/39-real-dynamodb-payment.png)
+
+$505.83 from Russia, 25 minutes after a payment in India. The decision is BLOCK.
+
+### The saved payments
+
+Every decision is saved, not only the blocked ones.
+
+![The saved payments, real screenshot](docs/images/project-1/40-real-dynamodb-list.png)
+
+The table keeps the payments from three demo runs.
+
+### Questions in SQL
+
+Athena reads the history in S3 with normal SQL.
+
+![Questions in SQL, real screenshot](docs/images/project-1/41-real-athena.png)
+
+The same numbers again: 922, 43 and 35.
+
+## The portal
+
+### The portal pipeline
+
+This pipeline tests the portal, creates EKS, and installs the portal on it.
+
+![The portal pipeline, real screenshot](docs/images/project-1/42-real-pipeline-repo-3.png)
+
+All the checks are green before anything is deployed.
+
+### The portal image in ECR
+
+The portal has its own image, separate from the fraud code.
+
+![The portal image in ECR, real screenshot](docs/images/project-1/43-real-ecr-portal.png)
+
+EKS takes the newest image from here.
+
+### The EKS cluster
+
+AWS manages the control plane of the cluster.
+
+![The EKS cluster, real screenshot](docs/images/project-1/44-real-eks-cluster.png)
+
+The cluster is active and has no health problems.
+
+### The pods
+
+Six pods run on one private server.
+
+![The pods, real screenshot](docs/images/project-1/45-real-eks-pods.png)
+
+The last one is our portal. The other five help the cluster to work.
+
+### The totals and the riskiest payments
+
+This is the first thing the analyst sees.
+
+![The totals and the riskiest payments, real screenshot](docs/images/project-1/46-real-portal-totals.png)
+
+3,000 payments from three demo runs, with the riskiest first.
+
+### Why payments were stopped
+
+The charts show which rules find the most, and how fast payments arrive.
+
+![Why payments were stopped, real screenshot](docs/images/project-1/47-real-portal-charts.png)
+
+A new device is the most common reason.
+
+### The AI report
+
+The AI agent explains one blocked payment in plain English.
+
+![The AI report, real screenshot](docs/images/project-1/48-real-ai-report.png)
+
+The rules made the decision. The AI only explains it, and a person makes the final choice.
+
+### The card history
+
+The analyst can look up a card and see all its payments.
+
+![The card history, real screenshot](docs/images/project-1/49-real-card-history.png)
+
+Nine normal payments in India, then one in Russia that was blocked.

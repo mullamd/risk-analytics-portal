@@ -89,7 +89,7 @@ Orange: created only for a demo. Purple: always there.
 
 | Use case | Status | Backend |
 |---|---|---|
-| Payment fraud | Working: decisions, reasons, AI investigation reports and card history | [`payment-fraud-platform`](https://gitlab.com/cloud-engineering-lab1/payment-fraud-platform) |
+| Payment fraud | Working: decisions, reasons, AI investigation reports and card history | [`payment-fraud-platform`](https://github.com/mullamd/payment-fraud-platform) |
 | AML monitoring | Planned | |
 | Credit risk | Planned | |
 
@@ -102,9 +102,9 @@ The portal team **owns its infrastructure** in this repository's `infra/` folder
 | `pfp-<env>-portal-base` | ECR repository `pfp-<env>-portal-app`, read-only pod role `pfp-<env>-portal-reader-role` | About $0, always on |
 | `pfp-dev-portal-eks` | EKS cluster: one private worker node, add-ons, access to the `portal` namespace only | About $0.28 per hour **while on** (includes the network's interface endpoints); $0 when destroyed |
 
-From [`cloudformation-infra`](https://gitlab.com/cloud-engineering-lab1/cloudformation-infra), the platform repository, it uses the shared network, its own pipeline roles, the permissions boundary and the shared CI templates. EKS lives here because the portal is the only workload on Kubernetes; it would move to the platform repository if another team needed it.
+From [`cloudformation-infra`](https://github.com/mullamd/cloudformation-infra), the platform repository, it uses the shared network, its own pipeline roles, the permissions boundary and the shared CI templates. EKS lives here because the portal is the only workload on Kubernetes; it would move to the platform repository if another team needed it.
 
-**[Project overview (diagrams)](https://gitlab.com/cloud-engineering-lab1/payment-fraud-platform/-/blob/main/docs/OVERVIEW.md)** · [Infrastructure overview](https://gitlab.com/cloud-engineering-lab1/cloudformation-infra/-/blob/main/docs/OVERVIEW.md)
+**[Project overview (diagrams)](https://github.com/mullamd/payment-fraud-platform/blob/main/docs/OVERVIEW.md)** · [Infrastructure overview](https://github.com/mullamd/cloudformation-infra/blob/main/docs/OVERVIEW.md)
 
 All data is synthetic. No real customer or card data is used.
 

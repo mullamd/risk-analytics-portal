@@ -16,9 +16,9 @@ Repo 1 is the base, repo 2 does the work, and repo 3 shows the result.
 
 | Repository | What it does |
 |---|---|
-| 1. [cloudformation-infra](https://gitlab.com/cloud-engineering-lab1/cloudformation-infra) | The network, safe access and the shared pipeline |
-| 2. [payment-fraud-platform](https://gitlab.com/cloud-engineering-lab1/payment-fraud-platform) | Checks each payment, saves the decision and explains it with AI |
-| 3. [risk-analytics-portal](https://gitlab.com/cloud-engineering-lab1/risk-analytics-portal) | Shows the results to a person |
+| 1. [cloudformation-infra](https://github.com/mullamd/cloudformation-infra) | The network, safe access and the shared pipeline |
+| 2. [payment-fraud-platform](https://github.com/mullamd/payment-fraud-platform) | Checks each payment, saves the decision and explains it with AI |
+| 3. [risk-analytics-portal](https://github.com/mullamd/risk-analytics-portal) | Shows the results to a person |
 
 ---
 
@@ -28,7 +28,7 @@ Repo 1 is the base, repo 2 does the work, and repo 3 shows the result.
 
 `cloudformation-infra` builds the network, the sign-in, and the shared pipeline.
 
-**[gitlab.com/cloud-engineering-lab1/cloudformation-infra](https://gitlab.com/cloud-engineering-lab1/cloudformation-infra)**
+**[github.com/mullamd/cloudformation-infra](https://github.com/mullamd/cloudformation-infra)**
 
 </div>
 
@@ -120,7 +120,7 @@ This path needs only the two free endpoints.
 
 `payment-fraud-platform` checks each payment, saves the decision, and explains it with AI.
 
-**[gitlab.com/cloud-engineering-lab1/payment-fraud-platform](https://gitlab.com/cloud-engineering-lab1/payment-fraud-platform)**
+**[github.com/mullamd/payment-fraud-platform](https://github.com/mullamd/payment-fraud-platform)**
 
 </div>
 
@@ -196,7 +196,7 @@ One image runs as three Lambdas. Only the starting command is different.
 
 `risk-analytics-portal` shows the result to a person.
 
-**[gitlab.com/cloud-engineering-lab1/risk-analytics-portal](https://gitlab.com/cloud-engineering-lab1/risk-analytics-portal)**
+**[github.com/mullamd/risk-analytics-portal](https://github.com/mullamd/risk-analytics-portal)**
 
 </div>
 
@@ -280,7 +280,7 @@ The payments are made up. Account numbers and resource IDs were removed.
 
 ## Repo 1: the foundation
 
-**[gitlab.com/cloud-engineering-lab1/cloudformation-infra](https://gitlab.com/cloud-engineering-lab1/cloudformation-infra)**
+**[github.com/mullamd/cloudformation-infra](https://github.com/mullamd/cloudformation-infra)**
 
 </div>
 
@@ -328,7 +328,7 @@ Repo 1 and repo 2 save the values here. Nobody copies an ID by hand.
 
 ## Repo 2: the fraud system
 
-**[gitlab.com/cloud-engineering-lab1/payment-fraud-platform](https://gitlab.com/cloud-engineering-lab1/payment-fraud-platform)**
+**[github.com/mullamd/payment-fraud-platform](https://github.com/mullamd/payment-fraud-platform)**
 
 </div>
 
@@ -400,7 +400,7 @@ The same numbers again: 922, 43 and 35.
 
 ## Repo 3: the portal
 
-**[gitlab.com/cloud-engineering-lab1/risk-analytics-portal](https://gitlab.com/cloud-engineering-lab1/risk-analytics-portal)**
+**[github.com/mullamd/risk-analytics-portal](https://github.com/mullamd/risk-analytics-portal)**
 
 </div>
 
